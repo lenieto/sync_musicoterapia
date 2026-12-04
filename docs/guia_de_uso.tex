@@ -1,0 +1,719 @@
+% Guía de uso de la herramienta de visualización de señales fisiológicas
+% para musicoterapia (EMBS Uniandes, 2026-2).
+%
+% Este archivo es solo el CONTENIDO. Se pega en el main.tex de la plantilla,
+% entre \begin{document} y \end{document} (después de la portada o de \maketitle).
+%
+% No necesita paquetes especiales. Las figuras están como recuadros de espacio
+% reservado: para poner la imagen real, se sube a Overleaf y se cambia el \fbox{...}
+% por la línea \includegraphics que está comentada justo debajo (eso sí requiere
+% \usepackage{graphicx} en el preámbulo, que casi todas las plantillas ya traen).
+
+\section{Introducción}
+
+Esta guía explica cómo instalar, usar y continuar la herramienta que desarrollamos en el proyecto
+\textit{Diseño de una herramienta de visualización de señales fisiológicas como apoyo a la toma de decisiones en
+musicoterapia clínica}, de EMBS Uniandes, durante el semestre 2026-2.
+
+La herramienta registra el electrocardiograma (ECG) de un participante y la música en vivo que toca el
+musicoterapeuta, pone las dos señales en la misma línea de tiempo y calcula, mientras la sesión ocurre, si el ritmo
+cardiaco se está sincronizando con el ritmo de la música. A este fenómeno se le llama arrastre o
+\textit{entrainment}. El musicoterapeuta ve el resultado en un tablero en pantalla (frecuencia cardiaca, variabilidad
+cardiaca, tempo musical, índice de sincronización y un estado: libre, en transición o sincronizado) y puede usarlo
+como apoyo para decidir cómo seguir la sesión. Se sabe que la música puede modificar la frecuencia cardiaca y la respiración~\cite{bernardi2006}, y la herramienta busca hacer visible ese efecto durante la sesión.
+
+La guía está pensada para la persona o el equipo que siga con el proyecto. Primero describe el sistema completo,
+después cómo construir el circuito, cómo instalar el software y cómo hacer una sesión paso a paso. Al final explica
+cómo funcionan los algoritmos por dentro, qué resultados obtuvimos en el piloto, los problemas más comunes y lo que
+recomendamos hacer después.
+
+\subsection*{Equipo}
+
+\begin{itemize}
+  \item Luis Esteban Nieto Márquez y María José Bermúdez, estudiantes de Ingeniería Biomédica.
+  \item Prof.\ Luis Felipe Giraldo Trujillo, asesor.
+  \item Prof.\ Mario Andrés Valderrama Manrique, coasesor. Es el autor del firmware y del software ViewEXG.
+  \item Mark Ettenberger, PhD, musicoterapeuta (SONO, Centro de Musicoterapia).
+\end{itemize}
+
+
+\section{Descripción general del sistema}
+
+El sistema tiene tres partes: el circuito que adquiere el ECG, el computador que capta la música y hace de reloj,
+y el software en Python que sincroniza, analiza y muestra todo.
+
+\begin{enumerate}
+  \item \textbf{Adquisición del ECG.} Dos electrodos van a un circuito propio con un amplificador de
+  instrumentación INA333, un conversor análogo a digital ADS1115 y un microcontrolador ESP32. El ESP32 corre el
+  firmware ViewEXG y manda las muestras por Bluetooth de baja energía (BLE) a unas 400 muestras por segundo.
+  \item \textbf{Captura de la música.} La guitarra del musicoterapeuta se capta con el micrófono del computador
+  (o un micrófono externo) a 48\,000 muestras por segundo. La guitarra no se conecta al circuito porque el
+  ADS1115 llega como máximo a 860 muestras por segundo y el audio necesita mucho más.
+  \item \textbf{Software.} Un conjunto de scripts en Python recibe las dos señales, las ubica en una sola línea de
+  tiempo usando el reloj del computador, calcula las métricas en vivo, muestra el tablero y guarda todo para
+  analizarlo después.
+\end{enumerate}
+
+La idea central es que \textbf{el computador es el único reloj}. El ECG y el audio tienen cada uno su propio
+oscilador, y ninguno de los dos marca el tiempo de forma perfecta. En vez de confiar en ellos, cada vez que llega un
+bloque de audio o un paquete de ECG se anota la hora del computador, y con esas marcas se reconstruye en qué momento
+exacto se tomó cada muestra. La sección~\ref{sec:metodos} explica cómo.
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox[c][5cm][c]{0.9\linewidth}{\centering Espacio para el diagrama general del sistema\\(electrodos, circuito, ESP32, Bluetooth, micrófono, computador, tablero)}}
+  % \includegraphics[width=0.9\linewidth]{diagrama_sistema.png}
+  \caption{Diagrama general del sistema.}
+  \label{fig:diagrama}
+\end{figure}
+
+
+\section{Construcción del circuito de adquisición de ECG}
+\label{sec:circuito}
+
+\textit{[Sección a cargo de María José Bermúdez.]}
+
+% Sugerencia de estructura para esta sección. Se puede cambiar libremente.
+
+\subsection{Lista de materiales}
+\textit{[Pendiente: componentes, valores, referencias y dónde se consiguieron.]}
+
+\subsection{Esquemático y etapas del circuito}
+\textit{[Pendiente: esquemático, ganancia de cada etapa, filtros y alimentación.]}
+
+\subsection{Montaje}
+\textit{[Pendiente: pasos de montaje, fotos y precauciones.]}
+
+\subsection{Firmware y conexión con el computador}
+\textit{[Pendiente: cómo cargar el firmware ViewEXG al ESP32 y cómo verificar que transmite.]}
+
+\subsection{Ubicación de los electrodos}
+\textit{[Pendiente: dónde van los dos electrodos y cómo preparar la piel.]}
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox[c][5cm][c]{0.9\linewidth}{\centering Espacio para la foto o el esquemático del circuito}}
+  % \includegraphics[width=0.9\linewidth]{circuito.png}
+  \caption{Circuito de adquisición de ECG.}
+  \label{fig:circuito}
+\end{figure}
+
+\subsection{Datos del circuito que usa el software}
+
+Algunos valores del circuito están escritos en el archivo \texttt{config.py}. Si se cambia algo del circuito o del
+firmware, hay que actualizarlos ahí; si no, el software no interpreta bien los datos o muestra amplitudes
+equivocadas. Los valores actuales son:
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.28\linewidth}|p{0.20\linewidth}|p{0.38\linewidth}|}
+\hline
+\textbf{Parámetro en \texttt{config.py}} & \textbf{Valor actual} & \textbf{Qué es} \\ \hline
+\texttt{ECG['fs\_nominal']} & 400 & Muestras por segundo que dice el firmware ViewEXG. \\ \hline
+\texttt{ECG['nombre\_ble']} & \texttt{ViewEXG-D02} & Nombre Bluetooth del ESP32. \\ \hline
+\texttt{ECG['uuid\_notif']} & \texttt{980d0c33-...} & Característica BLE por la que llegan los datos. \\ \hline
+\texttt{ECG['formato']} & \texttt{viewexg} & Formato de cada paquete (contador de paquetes y muestras de 16 bits). \\ \hline
+\texttt{ECG['lsb\_v']} & 1.024/32768 V & Voltios por cuenta del ADS1115 con ganancia GAIN\_FOUR. \\ \hline
+\texttt{ECG['ganancia\_ina']} & 100 & Ganancia total de la etapa analógica. \textit{[Confirmar con el valor real del circuito.]} \\ \hline
+\end{tabular}
+\end{center}
+
+El firmware ViewEXG y su programa de visualización son del Prof.\ Mario Valderrama y no están en el repositorio.
+Para obtenerlos hay que pedírselos a él. En la carpeta \texttt{firmware/} del repositorio hay otro firmware, de
+referencia, que no se usó en las sesiones pero que tiene dos cosas útiles para una versión futura: un contador de
+muestras de 32 bits y un buzzer para validar la sincronización (ver sección~\ref{sec:futuro}).
+
+
+\section{Instalación del software}
+\label{sec:instalacion}
+
+\subsection{Qué se necesita}
+
+\begin{itemize}
+  \item Un computador Mac. El sistema se desarrolló y probó en un MacBook Pro con chip M4 Pro. Debería funcionar en
+  Windows o Linux, pero no lo probamos.
+  \item Python 3.10 o más reciente.
+  \item Git, para descargar el repositorio.
+  \item El circuito de ECG cargado con el firmware ViewEXG (para sesiones reales).
+\end{itemize}
+
+\subsection{Pasos}
+
+En la Terminal:
+
+\begin{verbatim}
+git clone <URL del repositorio>
+cd sync_musicoterapia
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+\end{verbatim}
+
+El paso del entorno virtual (\texttt{venv}) es importante. Si las librerías se instalan en el Python del sistema
+(o en el de Homebrew) suelen aparecer errores del tipo \texttt{ModuleNotFoundError}. Cada vez que se abra una
+Terminal nueva hay que activar el entorno otra vez:
+
+\begin{verbatim}
+source .venv/bin/activate
+\end{verbatim}
+
+\subsection{Permisos de macOS}
+
+La primera vez que se usa el micrófono o el Bluetooth, macOS pide permiso para la Terminal (o para VS Code, si se
+corre desde ahí). Si no aparece la ventana, se activan a mano en \textit{Ajustes del Sistema}, \textit{Privacidad y
+seguridad}, en las secciones \textit{Micrófono} y \textit{Bluetooth}.
+
+\subsection{Comprobación}
+
+Para comprobar que todo quedó bien instalado, sin conectar ningún hardware:
+
+\begin{verbatim}
+python 06_simular_sesion.py
+\end{verbatim}
+
+Este script genera una sesión sintética de 5 minutos, la analiza y abre un reporte en el navegador. Si el reporte
+abre, la instalación está bien.
+
+
+\section{Estructura del repositorio}
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.34\linewidth}|p{0.56\linewidth}|}
+\hline
+\textbf{Archivo o carpeta} & \textbf{Para qué sirve} \\ \hline
+\texttt{config.py} & Toda la configuración. Es el único archivo que normalmente hay que editar. \\ \hline
+\texttt{01\_probar\_audio.py} & Revisa el micrófono: nivel, latencia y deriva de la tarjeta de sonido. \\ \hline
+\texttt{02\_probar\_ecg.py} & Busca el ESP32 por Bluetooth y mide la frecuencia real, el jitter y las pérdidas. \\ \hline
+\texttt{03\_grabar\_sesion.py} & Script principal. Graba la sesión y abre el tablero en vivo. \\ \hline
+\texttt{04\_analizar\_sesion.py} & Analiza una sesión grabada y genera el reporte HTML. \\ \hline
+\texttt{05\_validar\_sincronizacion.py} & Mide el error real de sincronización entre audio y ECG. \\ \hline
+\texttt{06\_simular\_sesion.py} & Sesión sintética con respuesta conocida, para validar sin hardware. \\ \hline
+\texttt{07\_indice\_sincronizacion.py} & Calcula el índice de sincronización con wavelets (versión didáctica) y lo compara con el método principal. \\ \hline
+\texttt{analisis\_datos\_piloto.ipynb} & Análisis por fases del protocolo, tabla y figuras del póster. \\ \hline
+\texttt{ver\_paquetes.py} & Diagnóstico de los paquetes crudos de ViewEXG. \\ \hline
+\texttt{nucleo/reloj.py} & Reloj maestro y reconstrucción de los tiempos de muestreo. \\ \hline
+\texttt{nucleo/ecg.py} & Recepción del ECG por Bluetooth, por cable USB o simulado. \\ \hline
+\texttt{nucleo/audio.py} & Captura del audio con marcas de tiempo. \\ \hline
+\texttt{nucleo/sesion.py} & Grabación de la sesión en disco. \\ \hline
+\texttt{nucleo/analisis.py} & Procesamiento del ECG y de la música, y métricas de arrastre. \\ \hline
+\texttt{nucleo/vivo.py} & Ventana de registro y tablero en tiempo real. \\ \hline
+\texttt{nucleo/reporte.py} & Reporte HTML interactivo. \\ \hline
+\texttt{nucleo/simulador.py} & Generador de sesiones sintéticas. \\ \hline
+\texttt{firmware/} & Firmware de referencia para el ESP32 (con contador y buzzer). \\ \hline
+\texttt{datos/} & Sesiones grabadas. No está en el repositorio porque tiene datos de participantes. \\ \hline
+\end{tabular}
+\end{center}
+
+Todo el código está comentado en español, bloque por bloque, para que se pueda leer sin tener que adivinar qué hace
+cada parte.
+
+
+\section{Uso paso a paso}
+
+Esta sección describe el orden recomendado: primero se prueba el sistema sin hardware, después cada señal por
+separado, luego la sincronización y por último la sesión real.
+
+\subsection{Prueba sin hardware}
+
+Además de \texttt{06\_simular\_sesion.py}, se puede abrir el tablero completo con datos simulados:
+
+\begin{verbatim}
+python 03_grabar_sesion.py --ecg sim --audio sim
+\end{verbatim}
+
+Sirve para conocer el tablero y practicar las teclas antes de una sesión real.
+
+\subsection{Probar el audio}
+
+\begin{verbatim}
+python 01_probar_audio.py
+\end{verbatim}
+
+El script lista los dispositivos de audio, graba 10 segundos y muestra un vúmetro en la Terminal. Mientras graba se
+puede tocar la guitarra o hablar cerca del micrófono. Al final avisa si la señal fue casi nula (normalmente es el
+permiso del micrófono) o si se saturó. Si se quiere usar una entrada distinta a la de por defecto, se pone su número
+en \texttt{AUDIO['dispositivo']} dentro de \texttt{config.py}.
+
+\subsection{Probar el ECG}
+
+Con el circuito encendido y los electrodos puestos:
+
+\begin{verbatim}
+python 02_probar_ecg.py --escanear
+python 02_probar_ecg.py --fuente ble --seg 30
+\end{verbatim}
+
+El primer comando lista los dispositivos Bluetooth cercanos. Ahí debe aparecer \texttt{ViewEXG-D02} (o el nombre que
+tenga el ESP32). El segundo recibe datos durante 30 segundos y cada 2 segundos muestra los paquetes por segundo, la
+frecuencia de muestreo real, el jitter y el porcentaje de muestras perdidas. Al final guarda
+\texttt{prueba\_ecg.html} con los últimos 10 segundos del ECG filtrado y los picos R marcados. En nuestras pruebas
+la frecuencia real fue de unos 400 Hz y las pérdidas estuvieron entre 0 y 2.5\,\%.
+
+Si se cambia de ESP32 o de firmware, \texttt{python 02\_probar\_ecg.py -{}-explorar} muestra los servicios y
+características Bluetooth del dispositivo, para encontrar el UUID que va en \texttt{config.py}.
+
+\subsection{Validar la sincronización}
+
+Este paso mide el error real entre el audio y el ECG. Como ViewEXG no tiene buzzer, se usa el método de
+\textbf{claqueta}:
+
+\begin{enumerate}
+  \item Se graba una sesión corta, de 2 a 5 minutos, con \texttt{03\_grabar\_sesion.py}.
+  \item Durante esa grabación, en silencio, se dan golpecitos secos con un lápiz sobre el electrodo o el cable,
+  cerca del micrófono, más o menos cada 5 segundos (de 8 a 10 golpes). Cada golpe aparece como un artefacto en
+  el ECG y como un clic en el audio.
+  \item Se corre:
+\begin{verbatim}
+python 05_validar_sincronizacion.py --modo claqueta --guardar
+\end{verbatim}
+\end{enumerate}
+
+El script muestra el desfase medio entre audio y ECG y su dispersión. El desfase medio es una latencia fija que se
+puede restar, y la dispersión es la precisión real. Con \texttt{-{}-guardar} el desfase queda en
+\texttt{datos/calibracion.json} y se aplica solo en el análisis de las sesiones siguientes. Como referencia, para
+pulsos musicales de 0.5 a 1 segundo, una precisión mejor que 10 ms equivale a menos de 4 grados de fase.
+
+\subsection{Grabar una sesión}
+\label{sec:grabar}
+
+\begin{verbatim}
+python 03_grabar_sesion.py
+\end{verbatim}
+
+Primero se abre una ventana para registrar al participante (figura~\ref{fig:registro}): código (por ejemplo
+\texttt{P03}), número de sesión, grupo (A, B, Piloto o Prueba técnica) y observaciones. El programa sugiere el
+siguiente código y el siguiente número de sesión libres. Al oprimir \textit{Iniciar sesión} empieza la grabación y
+se abre el tablero (figura~\ref{fig:tablero}).
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox[c][4cm][c]{0.7\linewidth}{\centering Espacio para la captura de la ventana de registro}}
+  % \includegraphics[width=0.7\linewidth]{ventana_registro.png}
+  \caption{Ventana de registro del participante.}
+  \label{fig:registro}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox[c][6cm][c]{0.95\linewidth}{\centering Espacio para la captura del tablero en vivo}}
+  % \includegraphics[width=0.95\linewidth]{tablero.png}
+  \caption{Tablero en tiempo real durante una sesión.}
+  \label{fig:tablero}
+\end{figure}
+
+\paragraph{Qué muestra el tablero.} A la izquierda hay tres gráficas: la señal musical de los últimos 10 segundos
+con los pulsos detectados en líneas punteadas, el ECG de los últimos 10 segundos con los picos R marcados, y la
+frecuencia cardiaca junto al tempo musical de los últimos 3 minutos. A la derecha están las tarjetas con la
+frecuencia cardiaca (lpm), la variabilidad cardiaca (RMSSD en ms, con el SDNN y una minigráfica de tendencia), el
+tempo musical (BPM) y el índice de sincronización $\gamma$ con su relación $n{:}m$. Debajo está el estado actual y
+la barra de sincronización, que se llena según $\gamma$ y cambia de color: gris cuando el estado es libre, morado
+en transición y turquesa cuando está sincronizado. La línea blanca de la barra marca el umbral de significancia.
+Más abajo hay una tabla con datos técnicos (archivo, nivel de audio, estado del Bluetooth, frecuencia real del ECG,
+jitter, muestras perdidas, umbral y último evento).
+
+\paragraph{Estados.}
+\begin{itemize}
+  \item \textbf{SIN MÚSICA}: el sonido no es suficientemente fuerte o no es rítmico.
+  \item \textbf{CALCULANDO}: hay música pero todavía no hay suficientes latidos y pulsos para calcular el índice.
+  \item \textbf{LIBRE}: el índice está por debajo del 70\,\% del umbral.
+  \item \textbf{EN TRANSICIÓN}: el índice está entre el 70\,\% del umbral y el umbral.
+  \item \textbf{SINCRONIZADO}: el índice supera el umbral (y al menos 0.5).
+\end{itemize}
+
+\paragraph{Teclas.} Es muy recomendable marcar el inicio de cada fase del protocolo con el teclado, porque el
+análisis divide la sesión en segmentos según estas marcas. En el piloto no las usamos y tocó ubicar las fases a
+mano escuchando el audio.
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.18\linewidth}|p{0.70\linewidth}|}
+\hline
+\textbf{Tecla} & \textbf{Acción} \\ \hline
+Espacio & Marca un evento genérico. \\ \hline
+1 & Inicio de la línea base. \\ \hline
+2 & Inicio de la música. \\ \hline
+3 & Pausa. \\ \hline
+4 & Fin de la actividad. \\ \hline
+P & Pide un pitido de sincronización (no hace nada con ViewEXG, porque no tiene buzzer). \\ \hline
+Q & Guarda todo y cierra. \\ \hline
+\end{tabular}
+\end{center}
+
+Cerrar la ventana también guarda la sesión. Si se agrega \texttt{-{}-analizar} al comando, al cerrar se genera el
+reporte de una vez.
+
+\paragraph{Otras opciones útiles.}
+\begin{itemize}
+  \item \texttt{-{}-ecg serial}: usa el ESP32 conectado por cable USB en vez de Bluetooth.
+  \item \texttt{-{}-estimulo cancion.wav}: reproduce una canción grabada por audífonos de cable. Sirve para hacer
+  pruebas cuando no está el musicoterapeuta.
+  \item \texttt{-{}-metronomo 0:70,60:70,150:100}: reproduce un metrónomo cuyo tempo cambia según el perfil (en
+  este ejemplo, 70 BPM hasta el segundo 60 y luego sube hasta 100 BPM en el segundo 150). Como el tempo es conocido,
+  sirve para comprobar el detector de tempo.
+  \item \texttt{-{}-sin-vivo -{}-duracion 600 -{}-nombre P01}: graba 10 minutos sin abrir el tablero.
+\end{itemize}
+
+\subsection{Protocolo de la sesión que usamos}
+\label{sec:protocolo}
+
+En el piloto cada participante hizo una sesión de unos 40 minutos con dos bloques de musicoterapia de relajación:
+uno con la herramienta (con el tablero visible para el musicoterapeuta) y otro sin ella. Antes de cada bloque había una
+actividad de activación (restas seriadas). El orden se contrabalanceó por grupos: en el grupo A el primer bloque es
+con la herramienta, y en el grupo B es el segundo. Se aplicó una escala visual análoga (VAS, de 0 a 10) antes y
+después de cada bloque.
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.30\linewidth}|p{0.22\linewidth}|p{0.33\linewidth}|}
+\hline
+\textbf{Fase} & \textbf{Minutos} & \textbf{Tecla sugerida} \\ \hline
+Reposo (línea base) & 0:30 a 6:00 & 1 \\ \hline
+Restas 1 & 6:00 a 11:00 & Espacio \\ \hline
+Bloque 1 de relajación & 12:00 a 22:00 & 2 al empezar, 4 al terminar \\ \hline
+Restas 2 & 23:00 a 28:00 & Espacio \\ \hline
+Bloque 2 de relajación & 29:00 a 39:00 & 2 al empezar, 4 al terminar \\ \hline
+\end{tabular}
+\end{center}
+
+\subsection{Analizar una sesión}
+
+\begin{verbatim}
+python 04_analizar_sesion.py
+python 04_analizar_sesion.py datos/P03_S01_20261127_142359
+\end{verbatim}
+
+Sin ruta se analiza la sesión más reciente. El resultado es un reporte HTML que se abre en el navegador
+(figura~\ref{fig:reporte}) con: tarjetas de resumen, una tabla por segmento (FC, tempo, respiración, SDNN, RMSSD,
+$\gamma$ media, porcentaje de ventanas con sincronía significativa y prueba de Rayleigh~\cite{zar2010}), la frecuencia cardiaca
+contra el tempo, el índice de sincronización con su umbral, la respiración derivada del ECG, el audio y el ECG
+alineados, la fase del latido dentro del pulso, sincrogramas~\cite{schafer1998}, la correlación cruzada entre FC y tempo, y la calidad
+de la sincronización.
+
+Además quedan en la carpeta de la sesión los archivos \texttt{resumen.json}, \texttt{resumen\_segmentos.csv},
+\texttt{series\_1hz.csv} (FC, tempo y respiración segundo a segundo), \texttt{indice\_sync.csv},
+\texttt{picos\_r.csv} y \texttt{pulsos.csv}.
+
+\begin{figure}[htbp]
+  \centering
+  \fbox{\parbox[c][5cm][c]{0.9\linewidth}{\centering Espacio para una captura del reporte HTML}}
+  % \includegraphics[width=0.9\linewidth]{reporte.png}
+  \caption{Parte del reporte HTML de una sesión.}
+  \label{fig:reporte}
+\end{figure}
+
+\subsection{Archivos de cada sesión}
+
+Cada sesión queda en su propia carpeta dentro de \texttt{datos/}. El nombre de la carpeta tiene el código del
+participante, el número de sesión, la fecha y la hora, por ejemplo \texttt{P03\_S01\_20261127\_142359}. Adentro
+están estos archivos:
+
+\begin{center}
+\small
+\begin{tabular}{|p{0.30\linewidth}|p{0.60\linewidth}|}
+\hline
+\textbf{Archivo} & \textbf{Contenido} \\ \hline
+\texttt{audio.wav} & Lo que captó el micrófono. \\ \hline
+\texttt{audio\_marcas.csv} & Número de muestra y hora del computador de cada bloque de audio. \\ \hline
+\texttt{ecg.csv} & Número de muestra, valor en cuentas del ADS1115 y bandera de pitido. \\ \hline
+\texttt{ecg\_paquetes.csv} & Primera muestra, cantidad de muestras y hora de llegada de cada paquete. \\ \hline
+\texttt{eventos.csv} & Eventos marcados con el teclado (segundos desde el inicio). \\ \hline
+\texttt{meta.json} & Configuración, dispositivos, hora de inicio y datos del participante. \\ \hline
+\texttt{estimulo.wav} y \texttt{estimulo\_marcas.csv} & Solo si se reprodujo música grabada. \\ \hline
+\end{tabular}
+\end{center}
+
+Con estos archivos siempre se puede volver a analizar una sesión desde cero, aunque se cambie el código del
+análisis.
+
+\subsection{Análisis del piloto}
+
+El cuaderno \texttt{analisis\_datos\_piloto.ipynb} calcula las métricas por fase del protocolo y genera la tabla y
+las figuras del póster. Se abre con Jupyter o con VS Code. Lo único que hay que editar es la celda 1: la carpeta
+donde están las sesiones (\texttt{RAIZ}), las carpetas de cada participante, el minuto de la grabación en que
+empezó cada sesión, el grupo y los valores del VAS. El mismo cuaderno explica el orden en que se corren las celdas.
+
+\subsection{Índice por wavelets}
+
+\begin{verbatim}
+python 07_indice_sincronizacion.py datos/P03_S01_20261127_142359
+\end{verbatim}
+
+Este script es opcional. Calcula el mismo índice de sincronización con convolución por wavelets de Morlet (las
+herramientas de la clase de señales) y lo compara con el método por eventos que usa el resto del sistema. En la
+sesión simulada los dos métodos dieron una correlación de 0.997.
+
+
+\section{Cómo funciona por dentro}
+\label{sec:metodos}
+
+\subsection{Sincronización de las señales}
+
+Cada flujo de datos tiene su propio oscilador. El del ADS1115 tiene una tolerancia de hasta 10\,\%, así que si se
+supone que muestrea exactamente a la frecuencia nominal, el ECG se va corriendo respecto a la música varios segundos
+en pocos minutos. Además, los paquetes de Bluetooth llegan con retrasos que cambian de un paquete a otro (jitter).
+
+Para resolver esto, por cada paquete de ECG se guarda la pareja $(n_j, t_j)$: el número de su última muestra
+(según el contador del paquete) y la hora del computador en que llegó. Se busca la recta
+
+\begin{equation}
+  t = a + b\,n ,
+\end{equation}
+
+donde $b = 1/f_s$ es el inverso de la frecuencia de muestreo real y $a$ es el desfase inicial. Como el retraso del
+transporte nunca es negativo, el instante real en que se tomó cada muestra siempre queda por debajo de la hora de
+llegada. Por eso, en vez de mínimos cuadrados, se usa la \textbf{envolvente inferior}: la recta más alta que queda
+por debajo de todos los puntos~\cite{moon1999}. Se calcula con programación lineal:
+
+\begin{equation}
+  \max_{a,\,b} \; \sum_j \left(a + b\,n_j\right) \quad \mathrm{sujeto\ a} \quad a + b\,n_j \le t_j \;\; \forall j .
+\end{equation}
+
+Esto elimina el jitter en vez de promediarlo. Para el audio se hace lo mismo con mínimos cuadrados, porque la
+tarjeta de sonido informa la hora exacta en que cada bloque pasó por el conversor y casi no tiene jitter. Durante la
+sesión el ajuste se recalcula cada segundo con los últimos 60 segundos de marcas.
+
+La tabla~\ref{tab:relojes} muestra el error obtenido en una sesión simulada de 5 minutos con el ADS1115 desviado un
+3.1\,\% de su valor nominal, comparando cuatro formas de ubicar el ECG en el tiempo.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Error al ubicar el ECG en la línea de tiempo (simulación de 5 min).}
+\label{tab:relojes}
+\begin{tabular}{|p{0.50\linewidth}|p{0.15\linewidth}|p{0.15\linewidth}|}
+\hline
+\textbf{Método} & \textbf{Error medio} & \textbf{Error máximo} \\ \hline
+A. Frecuencia nominal desde el primer paquete & $-4.6$ s & 9.3 s \\ \hline
+B. Hora de llegada de cada paquete & 15 ms & 88 ms \\ \hline
+C. Envolvente inferior (este sistema) & 3.9 ms & 5.1 ms \\ \hline
+D. C más pitidos de inicio y fin & 1.8 ms & 1.8 ms \\ \hline
+\end{tabular}
+\end{table}
+
+El método D necesita un buzzer en el circuito, que ViewEXG no tiene. Con ViewEXG se usa el método C y, si se quiere
+afinar, la calibración por claqueta.
+
+\subsection{Procesamiento del ECG}
+
+\begin{enumerate}
+  \item \textbf{Filtrado.} Pasa banda Butterworth de 0.5 a 40 Hz aplicado ida y vuelta (sin desfase) y filtros notch
+  en 60 y 120 Hz. Si la señal está invertida por la posición de los electrodos, se corrige sola.
+  \item \textbf{Picos R.} Se detectan con NeuroKit2~\cite{makowski2021}. Si no está instalado, se usa una versión
+  simplificada de Pan y Tompkins~\cite{pan1985}. Cada pico se afina con una parábola para tener precisión menor a
+  una muestra.
+  \item \textbf{Frecuencia cardiaca.} Se calcula con los intervalos RR válidos (entre 0.3 y 2 s y a menos de 30\,\%
+  de la mediana local).
+  \item \textbf{Variabilidad cardiaca}~\cite{taskforce1996}. En el tablero se calcula con los latidos de los últimos
+  60 segundos:
+  \begin{equation}
+    \mathrm{RMSSD} = \sqrt{\frac{1}{N-1}\sum_{k=1}^{N-1}\left(RR_{k+1}-RR_k\right)^2}, \qquad
+    \mathrm{SDNN} = \sqrt{\frac{1}{N-1}\sum_{k=1}^{N}\left(RR_k-\overline{RR}\right)^2}.
+  \end{equation}
+  \item \textbf{Respiración derivada del ECG (EDR).} La respiración modula la amplitud de los picos R. Esa amplitud
+  se filtra entre 0.1 y 0.6 Hz y cada pico de la señal resultante se cuenta como una respiración. Así no hace falta
+  otro sensor.
+\end{enumerate}
+
+\subsection{Procesamiento de la música}
+
+\begin{enumerate}
+  \item \textbf{Envolvente de ataques.} El audio se baja a 16 kHz y se calcula el flujo espectral en 40 bandas
+  logarítmicas entre 80 Hz y 7 kHz: cuánto sube la energía de cada banda de un instante al siguiente. Los picos de
+  esta envolvente son los rasgueos o las notas.
+  \item \textbf{Tempo.} Autocorrelación de la envolvente en ventanas de 8 segundos, con una preferencia por tempos
+  cercanos a 90 BPM y por tempos parecidos al de la ventana anterior, para no confundir el tempo con su doble o su
+  mitad.
+  \item \textbf{Pulsos.} La posición de cada pulso se encuentra con programación dinámica~\cite{ellis2007}, que
+  premia caer en un ataque fuerte y estar a un período del pulso anterior.
+  \item \textbf{Detección de música.} En vivo se considera que hay música cuando el nivel supera $-50$ dBFS y el
+  sonido es rítmico (autocorrelación mayor que 0.15). Los dos umbrales están en \texttt{config.py}.
+\end{enumerate}
+
+\subsection{Índice de sincronización}
+
+A partir de los tiempos de los latidos $t_k$ se construye una fase que aumenta $2\pi$ en cada latido y crece de
+forma lineal entre latidos:
+
+\begin{equation}
+  \phi(t) = 2\pi\left(k + \frac{t - t_k}{t_{k+1} - t_k}\right), \qquad t_k \le t < t_{k+1} .
+\end{equation}
+
+Lo mismo se hace con los pulsos musicales. Con la fase cardiaca $\phi_c$ y la musical $\phi_m$ se calcula el índice
+de sincronización de fase $n{:}m$~\cite{tass1998} en ventanas de 30 segundos:
+
+\begin{equation}
+  \gamma = \left| \frac{1}{N} \sum_{j=1}^{N} e^{\,i\,\left(n\,\phi_c(t_j) - m\,\phi_m(t_j)\right)} \right| .
+\end{equation}
+
+$\gamma$ vale 1 si la diferencia de fase se mantiene constante (sincronización perfecta) y se acerca a 0 si es
+aleatoria. La relación $n{:}m$ se escoge en cada ventana según el cociente entre la frecuencia cardiaca y el tempo
+(por ejemplo 1:1, 2:1 o 3:2), porque el corazón puede sincronizarse con un pulso de cada dos, o dar dos latidos por
+pulso.
+
+Un $\gamma$ alto no siempre significa sincronización real: dos ritmos parecidos pueden dar valores altos por
+casualidad. Por eso se calcula un \textbf{umbral de significancia} con surrogados: se repite el cálculo muchas veces
+con los latidos desplazados en el tiempo (lo que rompe cualquier relación real) y el umbral es el percentil 95 de
+esos valores. Si $\gamma$ supera el umbral, la sincronía es significativa con $p < 0.05$. En el análisis posterior
+se usan 200 surrogados; en vivo se usan 100 y el umbral se actualiza cada 5 segundos. Mientras no hay suficiente
+historia, el tablero usa 0.6 como umbral.
+
+Los estados del tablero se definen con el umbral $u$:
+SINCRONIZADO si $\gamma > \max(u, 0.5)$, EN TRANSICIÓN si $\gamma > 0.7\,u$, y LIBRE en otro caso.
+
+\subsection{Arrastre de frecuencia}
+
+Además de la sincronía de fase, el análisis posterior revisa si la frecuencia cardiaca sigue los cambios de tempo.
+Para eso calcula la correlación cruzada entre la FC y el tempo para retardos de hasta 30 segundos. Un retardo
+positivo indica que el corazón responde después de que cambia la música.
+
+\subsection{Validación con datos simulados}
+
+El simulador genera una sesión de verdad conocida: una guitarra sintética con tempo variable, un corazón cuya FC
+sigue al tempo con retardo y que se acopla en fase con la música solo en un tramo, un ECG con ruido realista y
+paquetes de Bluetooth con jitter y pérdidas. En la sesión simulada de 5 minutos el sistema detectó el 100\,\% de
+los latidos y el 99.7\,\% de los pulsos, encontró sincronía significativa en el 84\,\% del tramo acoplado y en
+ninguna ventana de los tramos sin acople (cero falsos positivos).
+
+
+\section{Resultados del piloto}
+
+Hicimos dos sesiones piloto con los dos investigadores como participantes (P1 del grupo A y P2 del grupo B), con el
+protocolo de la sección~\ref{sec:protocolo}. La tabla~\ref{tab:piloto} resume las métricas por fase.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Frecuencia cardiaca (FC), RMSSD y porcentaje de ventanas con sincronía significativa por fase.}
+\label{tab:piloto}
+\begin{tabular}{|p{0.27\linewidth}|c|c|c|c|c|c|}
+\hline
+ & \multicolumn{2}{c|}{\textbf{FC (lpm)}} & \multicolumn{2}{c|}{\textbf{RMSSD (ms)}} & \multicolumn{2}{c|}{\textbf{Sync (\%)}} \\ \hline
+\textbf{Fase} & P1 & P2 & P1 & P2 & P1 & P2 \\ \hline
+Reposo & 85.5 & 84.1 & 47.6 & 33.8 & & \\ \hline
+Restas 1 & 83.2 & 85.2 & 57.9 & 40.0 & & \\ \hline
+Relajación con herramienta & 83.7 & 86.3 & 49.4 & 30.1 & 5.2 & 8.7 \\ \hline
+Restas 2 & 88.3 & 85.6 & 34.8 & 40.6 & & \\ \hline
+Relajación sin herramienta & 82.6 & 84.6 & 48.0 & 33.5 & 13.0 & 7.8 \\ \hline
+\end{tabular}
+\end{table}
+
+Lo más importante del piloto es que el sistema funcionó de principio a fin durante sesiones de 40 minutos: el ECG
+llegó por Bluetooth, la música se captó con el micrófono, el tablero se actualizó en vivo y las sesiones se pudieron
+analizar después. En cuanto a las métricas, el porcentaje de ventanas sincronizadas estuvo cerca del 5\,\% que se
+espera por azar, con y sin herramienta, así que en estas dos sesiones no hay evidencia de sincronía de fase entre
+el corazón y la música. En los dos participantes el VAS bajó después de cada bloque de relajación. Con dos
+participantes, que además eran los mismos investigadores, estos resultados solo sirven para comprobar que el sistema
+funciona, no para sacar conclusiones fisiológicas. En P2 solo quedaron grabados 1.4 minutos del reposo porque la
+grabación empezó tarde.
+
+
+\section{Problemas comunes}
+
+\begin{description}
+  \sloppy
+  \item[El vúmetro se queda en $-120$ dBFS.] Falta el permiso de micrófono para la Terminal o para VS Code
+  (sección~\ref{sec:instalacion}).
+  \item[El ESP32 sale como ``no encontrado''.] Revisar que esté encendido y que el nombre en \texttt{config.py}
+  coincida con el que aparece al escanear con \texttt{02\_probar\_ecg.py}. En Mac la dirección Bluetooth es un
+  UUID y no la dirección física, por eso se busca por nombre. Revisar también el permiso de Bluetooth.
+  \item[El tablero dice SIN MÚSICA aunque hay música.] Bajar el umbral \texttt{umbral\_musica\_dbfs} en
+  \texttt{config.py} (por ejemplo a $-60$) o acercar el micrófono a la guitarra.
+  \item[Aparecen cortes de audio (\textit{xruns}).] Subir \texttt{AUDIO['bloque']} a 1024 en \texttt{config.py}.
+  \item[Sale \texttt{ModuleNotFoundError}.] El entorno virtual no está activado. Hay que correr
+  \texttt{source .venv/bin/activate} en la carpeta del proyecto.
+  \item[No se puede leer un archivo \texttt{.m4a}.] Convertirlo a WAV con este comando:
+\begin{verbatim}
+afconvert -f WAVE -d LEI16 cancion.m4a cancion.wav
+\end{verbatim}
+  \item[Hay muchas muestras perdidas.] Acercar el ESP32 al computador y alejar otros dispositivos Bluetooth.
+  \item[El ECG se ve muy ruidoso.] Revisar el contacto de los electrodos y que el participante esté quieto y
+  relajado.
+\end{description}
+
+
+\section{Limitaciones y recomendaciones para continuar}
+\label{sec:futuro}
+
+\begin{itemize}
+  \item \textbf{Muestra pequeña.} El piloto se hizo con dos personas que además eran los investigadores. El paso
+  siguiente es hacer las sesiones con voluntarios, con el aval del Comité de Ética y siguiendo el protocolo y el
+  consentimiento informado que se presentaron. Cualquier cambio en el protocolo o en los equipos tiene que pasar de
+  nuevo por el comité.
+  \item \textbf{Contador y buzzer en el firmware.} ViewEXG manda un contador de paquetes de 16 bits que da la vuelta
+  cada 13.6 minutos aproximadamente (el software lo maneja) y no tiene buzzer. Recomendamos agregarle al firmware un
+  contador de muestras de 32 bits y un buzzer con bandera, como en el firmware de referencia de la carpeta
+  \texttt{firmware/}. Con eso se puede validar la sincronización con pitidos (método D de la
+  tabla~\ref{tab:relojes}) en vez de la claqueta.
+  \item \textbf{Marcar las fases con el teclado.} En el piloto no se marcaron eventos y tocó ubicar las fases
+  escuchando el audio. Con las teclas 1 a 4 el análisis por segmentos sale automático.
+  \item \textbf{Captura de la música.} El micrófono del computador también capta voces y ruido de fondo. Un
+  micrófono de contacto en la guitarra, conectado a una interfaz de audio con entrada de instrumento (Hi-Z), daría
+  una señal más limpia.
+  \item \textbf{Retroalimentación háptica.} Hoy la retroalimentación es visual. En \texttt{nucleo/vivo.py} hay
+  una función que se llama cada vez que cambia el estado (\texttt{retroalimentacion()}). Ahí se podría conectar,
+  por ejemplo, un vibrador por Bluetooth para que el musicoterapeuta no tenga que mirar la pantalla.
+  \item \textbf{Otras señales.} El sistema está pensado para que se puedan agregar otras señales fisiológicas
+  (por ejemplo EEG o respiración con un sensor dedicado) con la misma idea del reloj maestro.
+  \item \textbf{Ruta fija en el cuaderno.} La celda 1 de \texttt{analisis\_datos\_piloto.ipynb} tiene la ruta de
+  los datos escrita para el computador donde se desarrolló. Hay que cambiarla en otro computador.
+  \item \textbf{Ganancia del circuito.} El valor \texttt{ECG['ganancia\_ina']} de \texttt{config.py} solo afecta la
+  escala en microvoltios, no la detección de latidos, pero hay que confirmarlo con el circuito real para que las
+  amplitudes sean correctas.
+\end{itemize}
+
+\subsection*{Primeros pasos sugeridos para el siguiente equipo}
+
+\begin{enumerate}
+  \item Clonar el repositorio, instalarlo y correr \texttt{06\_simular\_sesion.py}.
+  \item Abrir el tablero con datos simulados y practicar las teclas.
+  \item Armar o recibir el circuito, cargar ViewEXG y probarlo con \texttt{02\_probar\_ecg.py}.
+  \item Hacer una sesión corta de prueba con claqueta y guardar la calibración con el script de validación
+  (el número 05).
+  \item Leer los comentarios de los archivos \texttt{analisis.py} y \texttt{vivo.py} de la carpeta
+  \texttt{nucleo/}, que es donde está casi toda la lógica.
+\end{enumerate}
+
+
+\begin{thebibliography}{99}
+
+\bibitem{moon1999}
+S.~B. Moon, P.~Skelly y D.~Towsley, ``Estimation and removal of clock skew from network delay measurements,''
+en \textit{Proc. IEEE INFOCOM '99}, vol.~1, 1999, pp.~227--234.
+
+\bibitem{ellis2007}
+D.~P.~W. Ellis, ``Beat tracking by dynamic programming,'' \textit{Journal of New Music Research}, vol.~36, no.~1,
+pp.~51--60, 2007.
+
+\bibitem{tass1998}
+P.~Tass, M.~G. Rosenblum, J.~Weule, J.~Kurths, A.~Pikovsky, J.~Volkmann, A.~Schnitzler y H.-J. Freund,
+``Detection of $n{:}m$ phase locking from noisy data: application to magnetoencephalography,''
+\textit{Physical Review Letters}, vol.~81, no.~15, pp.~3291--3294, 1998.
+
+\bibitem{schafer1998}
+C.~Schäfer, M.~G. Rosenblum, J.~Kurths y H.-H. Abel, ``Heartbeat synchronized with ventilation,''
+\textit{Nature}, vol.~392, pp.~239--240, 1998.
+
+\bibitem{bernardi2006}
+L.~Bernardi, C.~Porta y P.~Sleight, ``Cardiovascular, cerebrovascular, and respiratory changes induced by
+different types of music in musicians and non-musicians: the importance of silence,'' \textit{Heart}, vol.~92,
+no.~4, pp.~445--452, 2006.
+
+\bibitem{taskforce1996}
+Task Force of the European Society of Cardiology and the North American Society of Pacing and
+Electrophysiology, ``Heart rate variability: standards of measurement, physiological interpretation and clinical
+use,'' \textit{Circulation}, vol.~93, no.~5, pp.~1043--1065, 1996.
+
+\bibitem{makowski2021}
+D.~Makowski \textit{et al.}, ``NeuroKit2: A Python toolbox for neurophysiological signal processing,''
+\textit{Behavior Research Methods}, vol.~53, no.~4, pp.~1689--1696, 2021.
+
+\bibitem{pan1985}
+J.~Pan y W.~J. Tompkins, ``A real-time QRS detection algorithm,'' \textit{IEEE Transactions on Biomedical
+Engineering}, vol.~BME-32, no.~3, pp.~230--236, 1985.
+
+\bibitem{zar2010}
+J.~H. Zar, \textit{Biostatistical Analysis}, 5.\textsuperscript{a} ed. Upper Saddle River, NJ, EE.~UU.: Pearson,
+2010.
+
+\end{thebibliography}

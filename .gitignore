@@ -1,0 +1,28 @@
+# Entorno de Python y archivos temporales
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.DS_Store
+
+# Datos de las sesiones. NO se suben al repositorio porque contienen información de participantes
+# (así lo exige el protocolo aprobado por el comité de ética). Se comparten por otro medio con el equipo.
+datos/
+
+# Archivos que generan los scripts de prueba
+prueba_audio.wav
+prueba_ecg.html
+indice_parte1_osciladores.png
+*.wav
+
+# Figuras y tablas del piloto que genera analisis_datos_piloto.ipynb (se pueden volver a generar)
+fig*.png
+audio_map_*.png
+table2_en.*
+tabla2.csv
+metricas_por_fase.csv
+metrics_by_phase_en.csv
+
+# Copia de seguridad de la versión anterior del código (sin comentarios)
+_respaldo_original/
